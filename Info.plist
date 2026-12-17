@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>io.github.heguiantian7-prog.YouTubePremiumDownloader</string>
+<key>CFBundleName</key><string>youtube premium downloader</string>
+<key>CFBundleDisplayName</key><string>youtube premium downloader</string>
+<key>CFBundleExecutable</key><string>youtube premium downloader</string>
+<key>CFBundleIconFile</key><string>Downloader.icns</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>27.0</string>
+<key>NSDownloadsFolderUsageDescription</key><string>検証した MKV ファイルをダウンロードフォルダに保存します。</string>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>

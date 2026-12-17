@@ -1,0 +1,14 @@
+.DS_Store
+vendor/
+__pycache__/
+*.log
+*.app/
+Downloader
+Downloader.icns
+Downloader.iconset/
+*.conf
+*cookie*
+*.mkv
+*.part
+.ypd-*/
+.env*
