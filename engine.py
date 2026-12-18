@@ -5,6 +5,19 @@ from urllib.parse import urlsplit, parse_qs
 sys.path.insert(0, str(Path(__file__).resolve().parent / "vendor"))
 import yt_dlp
 
+# The app launches a separate worker for each request.
+_translations = {}
+
+def set_language(language):
+    global _translations
+    _translations = {}
+    if language == 'ja':
+        path = Path(__file__).resolve().parent / 'ja.lproj' / 'engine.json'
+        _translations = json.loads(path.read_text(encoding='utf-8'))
+
+def tr(message):
+    return _translations.get(message, message)
+
 class Problem(Exception): pass
 class Reader(yt_dlp.YoutubeDL):
     def save_cookies(self):
@@ -21,18 +34,18 @@ def emit(**data):
 def normalize(raw, playlist):
     p=urlsplit(raw.strip())
     if p.scheme!='https' or p.hostname not in ('youtube.com','www.youtube.com','music.youtube.com','m.youtube.com','youtu.be'):
-        raise Problem('https:// で始まる YouTube の URL を指定してください。')
+        raise Problem(tr('Enter a YouTube URL starting with https://.'))
     q=parse_qs(p.query)
     if playlist:
         key=q.get('list',[''])[0]
         if not re.fullmatch('[A-Za-z0-9_-]{2,150}',key):
-            raise Problem('再生リストの URL（list= を含むもの）が必要です。')
+            raise Problem(tr('Enter a playlist URL that contains list=.'))
         return 'https://www.youtube.com/playlist?list='+key
     key=q.get('v',[''])[0]
     if p.hostname=='youtu.be' or p.path.startswith(('/shorts/','/embed/','/live/')):
         key=p.path.strip('/').split('/')[-1]
     if not re.fullmatch('[A-Za-z0-9_-]{11}',key):
-        raise Problem('動画の URL を指定するか、「再生リスト」に切り替えてください。')
+        raise Problem(tr('Enter a video URL or switch to Playlist.'))
     return watch(key)
 
 def watch(key): return 'https://www.youtube.com/watch?v='+key
@@ -53,11 +66,11 @@ def rate(f): return f.get('vbr') or f.get('tbr') or 0
 
 def describe(f):
     r=rate(f)
-    return codec(f)+'  ·  '+(f'{r/1000:.2f} Mbps' if r else '速度不明')+'  ·  '+f['format_id']
+    return codec(f)+'  ·  '+(f'{r/1000:.2f} Mbps' if r else tr('Unknown bitrate'))+'  ·  '+f['format_id']
 
 def choose(info,preference):
     if info.get('live_status') in ('is_live','is_upcoming','post_live'):
-        raise Problem('ライブ配信は対象外です。')
+        raise Problem(tr('Live streams are not supported.'))
     fs=info.get('formats',[])
     opts=[f for f in fs if premium(f)]
     standard=[f for f in fs if good(f) and f.get('height')==1080 and f.get('vcodec')!='none' and not premium(f) and 'premium' not in (f.get('format_note') or '').lower()]
@@ -65,18 +78,18 @@ def choose(info,preference):
     best=max(opts,key=lambda f:(codec(f)==preference,rate(f),f['format_id'].startswith('356')),default=None)
     base=max(standard,key=lambda f:(best is not None and codec(f)==codec(best),rate(f)),default=None)
     sound=max(audio,key=lambda f:(f.get('language_preference') or 0,'drc' not in f['format_id'],f.get('abr') or rate(f)),default=None)
-    emit(title=info.get('title') or info['id'],premium=describe(best) if best else '検出なし',
-         normal=describe(base) if base else '検出なし',audio=(sound['acodec']+'  ·  '+str(round(sound.get('abr') or rate(sound)))+' kbps') if sound else '検出なし',
+    emit(title=info.get('title') or info['id'],premium=describe(best) if best else tr('Unavailable'),
+         normal=describe(base) if base else tr('Unavailable'),audio=(sound['acodec']+'  ·  '+str(round(sound.get('abr') or rate(sound)))+' kbps') if sound else tr('Unavailable'),
          variants='  /  '.join(dict.fromkeys(describe(f) for f in opts if f!=best)))
-    if not best: raise Problem('拡張ビットレート版を確認できません。通常版は保存しません。')
-    if not sound: raise Problem('結合できる音声がありません。')
+    if not best: raise Problem(tr('No 1080p Premium stream found. Standard formats were skipped.'))
+    if not sound: raise Problem(tr('No compatible audio stream found.'))
     return best,sound
 
 def command(args):
     p=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
     try:
         out=p.communicate()[0]
-        if p.returncode: raise Problem('メディア処理に失敗しました。ファイルと空き容量を確認してください。')
+        if p.returncode: raise Problem(tr('Media processing failed. Check the input files and available disk space.'))
         return out.decode().strip()
     finally:
         if p.poll() is None:
@@ -88,23 +101,23 @@ def inspect(path,spec):
 
 def digest(path,spec):
     val=command(['ffmpeg','-v','error','-xerror','-i',str(path),'-map','0:'+spec,'-c','copy','-f','hash','-hash','sha256','-'])
-    if not re.fullmatch('SHA256=[0-9A-Fa-f]{64}',val):raise Problem('照合に失敗しました。')
+    if not re.fullmatch('SHA256=[0-9A-Fa-f]{64}',val):raise Problem(tr('Could not verify the track hash.'))
     return val[7:]
 
 def merge(v,a,target,expected,duration):
-    emit(message='再エンコードせずに結合中',progress=0.77)
+    emit(message=tr('Merging tracks without re-encoding…'),progress=0.77)
     command(['ffmpeg','-v','error','-xerror','-n','-i',str(v),'-i',str(a),'-map','0:v:0','-map','1:a:0','-c','copy',str(target)])
     meta=inspect(target,'v:0')
     video=meta['streams'][0]
     if video.get('height')!=1080 or video.get('codec_name')!=expected.lower():
-        raise Problem('映像の解像度またはコーデックが一致しません。')
+        raise Problem(tr('The video resolution or codec changed.'))
     if duration and abs(float(meta['format']['duration'])-duration)>max(3,duration*.005):
-        raise Problem('再生時間が一致しません。')
+        raise Problem(tr('The duration does not match the source.'))
     result={}
-    for src,spec,label,key,step in ((v,'v:0','映像','vhash',.84),(a,'a:0','音声','ahash',.94)):
-        emit(message=label+'の SHA-256 を照合中',progress=step)
+    for src,spec,label,key,step in ((v,'v:0',tr('video'),'vhash',.84),(a,'a:0',tr('audio'),'ahash',.94)):
+        emit(message=tr('Verifying the {track} SHA-256 hash…').format(track=label),progress=step)
         before=digest(src,spec)
-        if digest(target,spec)!=before: raise Problem(label+'の照合に失敗したため保存を中止しました。')
+        if digest(target,spec)!=before: raise Problem(tr('Verification failed for the {track} track. No file was saved.').format(track=label))
         result[key]=before
     return result
 
@@ -125,7 +138,7 @@ def publish(src,folder,title,key):
                 dst.unlink(missing_ok=True)
                 raise
         return dst
-    raise Problem('同名のファイルが多すぎます。')
+    raise Problem(tr('Too many files share this name.'))
 
 class Meter:
     start=span=last=0
@@ -139,18 +152,18 @@ class Meter:
 def save(ydl,meter,info,video,audio,folder):
     with tempfile.TemporaryDirectory(dir=folder,prefix='.ypd-') as td:
         paths=[]
-        for stream,label,offset,span in ((video,'映像を取得中',.04,.58),(audio,'音声を取得中',.62,.14)):
+        for stream,label,offset,span in ((video,tr('Downloading video'),.04,.58),(audio,tr('Downloading audio'),.62,.14)):
             meter.start,meter.span,meter.label=offset,span,label
             emit(message=label,progress=offset)
             ext=stream['ext']
-            if ext not in ('webm','mp4','m4a'):raise Problem('未対応のコンテナです。')
+            if ext not in ('webm','mp4','m4a'):raise Problem(tr('Unsupported container format.'))
             path=Path(td)/f'{len(paths)}.{ext}'
             data={k:info[k] for k in ('id','title','duration','extractor','extractor_key','webpage_url') if k in info}
             data.update(stream)
             ok,_=ydl.dl(str(path),data)
-            if not ok or not path.is_file() or path.stat().st_size<1:raise Problem('取得が完了しませんでした。')
+            if not ok or not path.is_file() or path.stat().st_size<1:raise Problem(tr('Download incomplete.'))
             if stream.get('filesize') and stream['protocol']=='https' and path.stat().st_size!=stream['filesize']:
-                raise Problem('受信サイズが一致しません。')
+                raise Problem(tr('The downloaded file size differs from the expected size.'))
             paths.append(path)
         out=Path(td)/'verified.mkv'
         hashes=merge(*paths,out,codec(video),info.get('duration'))
@@ -159,22 +172,23 @@ def save(ydl,meter,info,video,audio,folder):
 
 def explain(e):
     if isinstance(e,Problem):return str(e)
-    if isinstance(e,PermissionError):return '保存先へのアクセス権を確認してください。'
-    if isinstance(e,OSError) and e.errno==28:return '保存先の空き容量が不足しています。'
+    if isinstance(e,PermissionError):return tr('Check write access to the destination folder.')
+    if isinstance(e,OSError) and e.errno==28:return tr('The destination has insufficient disk space.')
     s=str(e).lower()
-    if 'sign in' in s or 'login' in s or 'bot' in s:return 'YouTube でログイン確認が必要です。アカウント設定を確認してください。'
-    if '403' in s:return 'YouTube が取得を拒否しました（403）。'
-    if 'private' in s or 'unavailable' in s:return '動画が非公開か、利用できません。'
-    if 'timeout' in s or 'timed out' in s:return '接続がタイムアウトしました。'
-    return '取得に失敗しました。接続または動画の公開状態を確認してください。' if isinstance(e,yt_dlp.utils.DownloadError) else '処理に失敗しました（'+type(e).__name__+'）。'
+    if 'sign in' in s or 'login' in s or 'bot' in s:return tr('YouTube requires sign-in verification. Check your account settings.')
+    if '403' in s:return tr('YouTube denied the request (403).')
+    if 'private' in s or 'unavailable' in s:return tr('The video is private or unavailable.')
+    if 'timeout' in s or 'timed out' in s:return tr('The connection timed out.')
+    return tr('Download failed. Check your connection and video availability.') if isinstance(e,yt_dlp.utils.DownloadError) else tr('Processing failed ({error}).').format(error=type(e).__name__)
 
 def main(req):
+    set_language(req.get('language', 'en'))
     playlist=req['playlist']
     url=normalize(req['url'],playlist)
     folder=Path(req['folder'])
-    if not folder.is_dir():raise Problem('保存先フォルダを選び直してください。')
+    if not folder.is_dir():raise Problem(tr('Choose a valid destination folder.'))
     for tool in ('ffmpeg','ffprobe','deno'):
-        if not shutil.which(tool):raise Problem(tool+' が見つかりません。')
+        if not shutil.which(tool):raise Problem(tr('Could not find {tool}.').format(tool=tool))
     meter=Meter()
     opts=dict(quiet=True,no_warnings=True,noprogress=True,logger=Silent(),progress_hooks=[meter],
               noplaylist=True,extract_flat='in_playlist',socket_timeout=18,retries=2,fragment_retries=2,
@@ -189,23 +203,23 @@ def main(req):
             if not cfg.cookiefile or not Path(cfg.cookiefile).expanduser().is_file(): raise ValueError()
             opts['cookiefile']=str(Path(cfg.cookiefile).expanduser())
         except (Exception,SystemExit):
-            raise Problem('この yt-dlp 設定には利用可能なログイン設定がありません。')
+            raise Problem(tr('This yt-dlp config has no supported sign-in settings.'))
     with Reader(opts) as ydl:
         if playlist:
-            emit(message='再生リストを確認中')
+            emit(message=tr('Checking playlist…'))
             entries=ydl.extract_info(url,download=False).get('entries',[])
             urls=list(dict.fromkeys(watch(e['id']) for e in entries if e and re.fullmatch('[A-Za-z0-9_-]{11}',e.get('id') or '')))
-            if not urls:raise Problem('再生リストに利用できる動画がありません。')
+            if not urls:raise Problem(tr('No available videos in this playlist.'))
         else:urls=[url]
         count=0
         for i,item in enumerate(urls,1):
-            emit(index=i,total=len(urls),progress=.01,title=item.split('=')[-1],message='配信形式を確認中',normal='',premium='',audio='',variants='',vhash='',ahash='')
+            emit(index=i,total=len(urls),progress=.01,title=item.split('=')[-1],message=tr('Checking formats…'),normal='',premium='',audio='',variants='',vhash='',ahash='')
             try:
                 info=ydl.extract_info(item,download=False)
                 video,audio=choose(info,req['preference'])
                 if req['download']:save(ydl,meter,info,video,audio,folder)
                 count+=1
-                emit(progress=1,message='照合・保存完了' if req['download'] else 'Premium 版を検出',passed=True)
+                emit(progress=1,message=tr('Verified and saved') if req['download'] else tr('1080p Premium found'),passed=True)
             except Exception as e:
                 emit(message=explain(e),passed=False)
         emit(done=True,count=count,total=len(urls))

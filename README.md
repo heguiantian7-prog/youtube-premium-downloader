@@ -1,43 +1,59 @@
 # youtube premium downloader
 
-YouTube の 1080p Premium 映像を選び、音声と一緒に MKV に保存する非公式の macOS アプリです。結合前後の映像と音声を SHA-256 で照合します。保存が許可されている動画にお使いください。
+English · [日本語](README.ja.md)
 
-## インストール
+A SwiftUI app for macOS that saves **1080p Premium (enhanced bitrate)** video with audio in an MKV file. If the Premium stream is unavailable, the app skips that video. It never substitutes standard 1080p.
 
-Apple Silicon 搭載の Mac、macOS 27 以降、Xcode Command Line Tools、Homebrew（`/opt/homebrew`）が必要です。
+Use it only for videos you have permission to download. This independent project is unaffiliated with YouTube.
+
+## Build and install
+
+Use an Apple Silicon Mac running macOS 27 or later with Xcode Command Line Tools and Homebrew installed under `/opt/homebrew`.
 
 ```sh
 brew install python@3.14 ffmpeg deno
 git clone https://github.com/heguiantian7-prog/youtube-premium-downloader.git
 cd youtube-premium-downloader
 ./build.sh
+open "$HOME/Applications/youtube premium downloader.app"
 ```
 
-初回ビルド時に Python の依存パッケージを取得し、アプリを `~/Applications` にインストールします。
+The build installs [yt-dlp](https://github.com/yt-dlp/yt-dlp) and its Python dependencies into the app and signs it locally. Keep Python 3.14, Deno, FFmpeg and FFprobe installed. To use a different install folder, run `APP_DIR="$HOME/Applications/Video" ./build.sh`.
 
-## 使い方
-
-1. ~/Applications にある「youtube premium downloader」を起動します。
-2. 初期状態は未ログインです。本人の既存の yt-dlp ログイン設定を利用する場合は右上の歯車で yt-dlp の設定ファイルを選択します。対応するのはローカルファイルを参照する --cookies 設定のみです。アプリ内に Google ログイン画面はなく、ブラウザからの自動取得は行いません。設定の選択はアプリ終了時に解除されます。認証情報を他人と共有しないでください。
-3. 動画または再生リストの URL を貼り付け「形式を確認」を押します。再生リストの場合は上部の「再生リスト」を選びます。動画モードでは URL にリストが含まれていても対象は1本です。
-4. 「保存」または「一括保存」を押すと各動画の配信形式を再確認します。保存先の初期値は ~/Downloads です。「結果」からファイルやハッシュを確認できます。
-
-## 選択と検証
-
-- 対象は既知の 1080p Premium 映像 ID 356・616（VP9）と 721（AV1）です。映像の高さが 1080 ピクセル以外の形式や、配信情報から判別できない場合はスキップします。Premium 会員でも利用できる形式は動画や環境により変わります。
-- 自動選択は取得できた候補の推定ビットレート順です。形式を指定すると該当コーデックを優先します。音声は言語の優先度と DRC の有無、ビットレートに基づいて別に選びます。
-- FFmpeg のストリームコピーで MKV に結合します。映像と音声それぞれの圧縮パケット本体の SHA-256 を結合前後で比較します。コンテナ、タイムスタンプ、配信元の原本との一致は検証しません。
-- 一時ファイルは保存先フォルダ内に作ります。空き容量は完成サイズの約2倍以上確保してください。既存ファイルは上書きしません。
-- 通常の 1080p しか検出できない場合、設定が利用できない場合、照合失敗時には通常版で代用しません。
-
-## 開発
-
-Homebrew 版 Python 3.14、Deno、FFmpeg、FFprobe を使用します。yt-dlp 2026.12.12 と Python 依存パッケージはアプリに同梱しています。
-
-テストはプロジェクト内で以下を実行します。外部アカウントは不要です。
+The interface follows your macOS language preference. English is the fallback. To launch in English on a Japanese Mac, quit the app first, then run the following command.
 
 ```sh
-/opt/homebrew/bin/python3.14 -B -m unittest -v test_engine test_playlist
+open "$HOME/Applications/youtube premium downloader.app" --args -AppleLanguages '(en)'
 ```
 
-アプリを終了後、プロジェクト内で ./build.sh を実行すると SwiftUI アプリを再ビルドし、~/Applications にローカル署名でインストールします。
+## Check and save a video
+
+1. Choose **Video** or **Playlist** and paste a YouTube URL. Video mode processes one video even if its URL contains a playlist ID.
+2. Click **Check formats** to compare the detected Premium and standard streams. Bitrates are estimates. **Auto** prefers the highest estimated Premium bitrate. Choosing VP9 or AV1 gives that codec priority among eligible Premium formats.
+3. Choose a destination or keep `~/Downloads`. Click **Save** or **Save playlist**. The app checks availability again before downloading.
+4. Open **Results** to see the SHA-256 hashes, find saved files, or see why an item was skipped.
+
+The app starts signed out. The gear menu lets you select your own existing yt-dlp configuration for the current session. Only its local `--cookies` file setting is supported. The app does not import browser data automatically. Keep sign-in files private.
+
+## What qualifies
+
+| Video codec | Recognized YouTube format IDs |
+| --- | --- |
+| VP9 | 356, 616 |
+| AV1 | 721 |
+
+The video stream must be 1080 pixels high. The app excludes formats marked as DRM-protected. A 4K or 8K stream is never saved. If a video offers multiple resolutions, only an eligible Premium stream can be selected. Availability varies by video and account.
+
+## What verification covers
+
+[FFmpeg](https://ffmpeg.org/) copies the encoded tracks into MKV without re-encoding. The app compares SHA-256 hashes of the compressed video and audio payloads separately before and after merging. A mismatch stops the save. Existing files are preserved.
+
+The comparison covers the downloaded tracks. It does not validate the uploader's original, timestamps, color tags, HDR metadata, or other container data. Allow roughly twice the final file size for temporary storage.
+
+## Tests
+
+After building, run the tests from the repository root. They use local fixtures and require no YouTube account.
+
+```sh
+/opt/homebrew/bin/python3.14 -B -m unittest discover -v
+```

@@ -9,7 +9,7 @@ from pathlib import Path
 class Playlist(TestCase):
     def test_mix(self):
         with TemporaryDirectory() as tmp:
-            req=dict(url='https://www.youtube.com/playlist?list=PLtest',playlist=True,folder=tmp,preference='自動',download=True)
+            req=dict(url='https://www.youtube.com/playlist?list=PLtest',playlist=True,folder=tmp,preference='Auto',download=True)
             one='aaaaaaaaaaa'
             two='bbbbbbbbbbb'
             three='ccccccccccc'
@@ -30,7 +30,7 @@ class Playlist(TestCase):
             empty.write_text('# Netscape HTTP Cookie File\n')
             setting=Path(tmp)/'yt-dlp.conf'
             setting.write_text('--cookies "'+str(empty)+'"\n')
-            req=dict(url='https://youtu.be/aaaaaaaaaaa',playlist=False,folder=tmp,preference='自動',download=False,settings=str(setting))
+            req=dict(url='https://youtu.be/aaaaaaaaaaa',playlist=False,folder=tmp,preference='Auto',download=False,settings=str(setting))
             with contextlib.redirect_stdout(io.StringIO()),patch.object(Reader,'extract_info',return_value=dict(id='aaaaaaaaaaa',formats=[])):
                 run(req)
             self.assertEqual(empty.read_text(),'# Netscape HTTP Cookie File\n')

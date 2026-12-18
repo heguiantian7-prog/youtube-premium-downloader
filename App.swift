@@ -1,6 +1,10 @@
 import SwiftUI
 import AppKit
 
+private func tr(_ key: String) -> String {
+    Bundle.main.localizedString(forKey: key, value: key, table: nil)
+}
+
 let appName = "youtube premium downloader"
 let accent = Color(red: 0.88, green: 0.12, blue: 0.245)
 let muted = Color.secondary
@@ -22,13 +26,13 @@ final class Termination: NSObject, NSApplicationDelegate {
 final class Model: ObservableObject {
     @Published var url = ""
     @Published var playlist = false
-    @Published var preference = "自動"
+    @Published var preference = "Auto"
     @Published var folder = UserDefaults.standard.string(forKey:"output") ?? home.appendingPathComponent("Downloads").path
     @Published var settings = ""
     @Published var busy = false
     @Published var cancelled = false
     @Published var complete = false
-    @Published var message = "動画の URL を入力してください"
+    @Published var message = tr("Enter a YouTube URL")
     @Published var title = ""
     @Published var standard = ""
     @Published var premium = ""
@@ -47,21 +51,21 @@ final class Model: ObservableObject {
         guard !busy else { return }
         rows=[]; complete=false; index=0; total=0; success=0; progress=0
         title=""; standard=""; premium=""; sound=""; variants=""
-        video=""; audio=""; path=""; message=url.isEmpty ? "動画の URL を入力してください" : "形式を確認してから保存できます"
+        video=""; audio=""; path=""; message=url.isEmpty ? tr("Enter a YouTube URL") : tr("Check the available formats or start saving")
     }
     func choose(_ dir: Bool) {
         let panel=NSOpenPanel()
         panel.canChooseDirectories=dir; panel.canChooseFiles = !dir
         panel.canCreateDirectories=dir
-        panel.prompt=dir ? "選択" : "設定を使用"
-        panel.message=dir ? "保存先を選択" : "自分の yt-dlp 設定ファイルを選択してください。ログイン設定のみを使います。"
+        panel.prompt=dir ? tr("Select") : tr("Use Settings")
+        panel.message=dir ? tr("Choose a destination folder") : tr("Choose your own yt-dlp config file. Only the sign-in setting will be used.")
         panel.showsHiddenFiles = !dir
         guard panel.runModal() == .OK, let value=panel.url?.path else {return}
         if dir {folder=value; UserDefaults.standard.set(value,forKey:"output")}
         else {settings=value; reset()}
     }
     func cancel() {
-        cancelled=true; message="停止中…"
+        cancelled=true; message=tr("Stopping…")
         if let p=Termination.task,p.isRunning {p.terminate()}
     }
     func receive(_ d:[String:Any]) {
@@ -84,7 +88,7 @@ final class Model: ObservableObject {
         if let err=d["error"] as? String {message=err;complete=true}
         if d["done"] != nil {
             complete=true
-            if total>1 {message="全 \(total) 件中 \(success) 件を" + (downloading ? "保存しました" : "検出しました")}
+            if total>1 {message=String(format: tr(downloading ? "Saved %d of %d" : "Premium available for %d of %d"), success, total)}
         }
     }
     func run(_ download: Bool) {
@@ -92,10 +96,11 @@ final class Model: ObservableObject {
         reset()
         guard FileManager.default.isExecutableFile(atPath:python),
               let script=Bundle.main.path(forResource:"engine",ofType:"py") else {
-            message="Python 3.14 または処理ファイルが見つかりません"; complete=true; return
+            message=tr("Python 3.14 or the download engine is missing."); complete=true; return
         }
-        downloading=download; busy=true; cancelled=false; message="YouTube に接続中…"
-        let payload:[String:Any]=["url":url,"playlist":playlist,"folder":folder,"preference":preference,"settings":settings,"download":download]
+        downloading=download; busy=true; cancelled=false; message=tr("Connecting to YouTube…")
+        let payload:[String:Any]=["url":url,"playlist":playlist,"folder":folder,"preference":preference,"settings":settings,"download":download,
+            "language":Bundle.main.preferredLocalizations.first ?? "en"]
         let task=Process(), input=Pipe(), output=Pipe()
         task.executableURL=URL(fileURLWithPath:python)
         task.arguments=["-IB",script]
@@ -107,7 +112,7 @@ final class Model: ObservableObject {
             var data=try JSONSerialization.data(withJSONObject:payload); data.append(10)
             try task.run(); Termination.task=task
             input.fileHandleForWriting.write(data); input.fileHandleForWriting.closeFile()
-        } catch {busy=false;complete=true;message="起動失敗  "+error.localizedDescription;return}
+        } catch {busy=false;complete=true;message=tr("Could not start the engine. ")+error.localizedDescription;return}
         DispatchQueue.global(qos:.userInitiated).async {
             var buffer=Data()
             while true {
@@ -125,8 +130,8 @@ final class Model: ObservableObject {
             DispatchQueue.main.async {
                 guard token==self.runID else {return}
                 Termination.task=nil; self.busy=false
-                if self.cancelled {self.message="停止しました。保存済みのファイルは残ります。"}
-                else if !self.complete {self.message="処理が中断されました（終了コード \(task.terminationStatus)）";self.complete=true}
+                if self.cancelled {self.message=tr("Stopped. Completed downloads are still in the destination folder.")}
+                else if !self.complete {self.message=String(format: tr("Stopped with exit code %d"), task.terminationStatus);self.complete=true}
             }
         }
     }
@@ -154,7 +159,7 @@ struct Results: View {
     @Environment(\.dismiss) var dismiss
     var body:some View {
         VStack {
-            HStack { Text("処理結果").font(.title2.bold()); Spacer(); Button("閉じる"){dismiss()}.keyboardShortcut(.cancelAction) }.padding(16)
+            HStack { Text(tr("Results")).font(.title2.bold()); Spacer(); Button(tr("Close")){dismiss()}.keyboardShortcut(.cancelAction) }.padding(16)
             List(m.rows) { row in
                 HStack(alignment:.top) {
                     Image(systemName:row.ok ? "checkmark.circle.fill" : "minus.circle").foregroundStyle(row.ok ? Color.green : muted)
@@ -162,12 +167,12 @@ struct Results: View {
                         Text(row.title).fontWeight(.semibold)
                         Text(row.message).foregroundStyle(.secondary)
                         if !row.path.isEmpty {
-                            Text("SHA-256  映像・音声ともに結合前後で一致").font(.caption)
+                            Text(tr("Video and audio SHA-256 hashes match after merging.")).font(.caption)
                             Text("V  "+row.video+"\nA  "+row.audio).font(.system(size:11,design:.monospaced)).textSelection(.enabled)
                         }
                     }
                     Spacer()
-                    if !row.path.isEmpty { Button("表示"){NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath:row.path)])} }
+                    if !row.path.isEmpty { Button(tr("Show in Finder")){NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath:row.path)])} }
                 }.padding(.vertical,8)
             }
         }.frame(width:680,height:420)
@@ -184,46 +189,46 @@ struct Main: View {
                 Mark()
                 VStack(alignment:.leading,spacing:4) {
                     Text(appName).font(.system(size:23,weight:.bold,design:.rounded))
-                    Text("1080p Premium  /  MKV  /  再エンコードなし").font(.subheadline).foregroundStyle(.secondary)
+                    Text(tr("1080p Premium  /  MKV  /  No re-encoding")).font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button {detail.toggle()} label:{Image(systemName:"gearshape").font(.title3)}.buttonStyle(.plain).help("ログイン設定・動作条件")
+                Button {detail.toggle()} label:{Image(systemName:"gearshape").font(.title3)}.buttonStyle(.plain).help(tr("Account and download settings"))
                     .popover(isPresented:$detail){settings}
             }
             VStack(alignment:.leading,spacing:12) {
                 HStack {
-                    Picker("",selection:$m.playlist) {Text("動画").tag(false);Text("再生リスト").tag(true)}.labelsHidden().pickerStyle(.segmented).frame(width:178)
+                    Picker("",selection:$m.playlist) {Text(tr("Video")).tag(false);Text(tr("Playlist")).tag(true)}.labelsHidden().pickerStyle(.segmented).frame(width:178)
                     Spacer()
-                    Picker("優先形式",selection:$m.preference) {
-                        ForEach(["自動","VP9","AV1"],id:\.self){Text($0)}
-                    }.frame(width:152).help("自動は推定ビットレート順です。指定形式がない場合は別の Premium 形式を使います。")
+                    Picker(tr("Preferred codec"),selection:$m.preference) {
+                        ForEach(["Auto","VP9","AV1"],id:\.self){Text(tr($0))}
+                    }.frame(width:210).help(tr("Auto selects the highest estimated bitrate. If your preferred codec is unavailable, the app tries another Premium format."))
                 }
                 HStack(spacing:10) {
                     Image(systemName:"link").foregroundStyle(.secondary)
-                    TextField(m.playlist ? "YouTube の再生リスト URL" : "YouTube の動画 URL",text:$m.url)
+                    TextField(m.playlist ? tr("YouTube playlist URL") : tr("YouTube video URL"),text:$m.url)
                         .focused($focus).textFieldStyle(.plain).font(.body).onSubmit{m.run(false)}
                     if !m.url.isEmpty {Button{m.url=""}label:{Image(systemName:"xmark.circle.fill")}.buttonStyle(.plain).foregroundStyle(.secondary)}
-                    Button("貼り付け"){if let s=NSPasteboard.general.string(forType:.string){m.url=s.trimmingCharacters(in:.whitespacesAndNewlines)}}
+                    Button(tr("Paste")){if let s=NSPasteboard.general.string(forType:.string){m.url=s.trimmingCharacters(in:.whitespacesAndNewlines)}}
                 }.padding(12).background(.background,in:RoundedRectangle(cornerRadius:12))
                     .overlay(RoundedRectangle(cornerRadius:12).stroke(focus ? accent.opacity(0.65) : muted.opacity(0.2)))
                 HStack {
                     Image(systemName:"folder").foregroundStyle(.secondary)
                     Button((m.folder as NSString).abbreviatingWithTildeInPath){NSWorkspace.shared.open(URL(fileURLWithPath:m.folder))}.buttonStyle(.plain).lineLimit(1).truncationMode(.middle)
-                    Button("変更…"){m.choose(true)}.buttonStyle(.link)
+                    Button(tr("Change…")){m.choose(true)}.buttonStyle(.link)
                     Spacer()
-                    Button {detail=true} label:{Label(m.settings.isEmpty ? "ログイン設定なし" : "yt-dlp 設定あり",systemImage:"person.crop.circle")}.buttonStyle(.plain).foregroundStyle(.secondary)
+                    Button {detail=true} label:{Label(m.settings.isEmpty ? tr("No sign-in settings") : tr("yt-dlp config selected"),systemImage:"person.crop.circle")}.buttonStyle(.plain).foregroundStyle(.secondary)
                 }.font(.callout)
             }.disabled(m.busy)
             VStack(alignment:.leading,spacing:16) {
-                Text(m.title.isEmpty ? "配信フォーマット" : m.title).font(.headline).lineLimit(1).textSelection(.enabled)
+                Text(m.title.isEmpty ? tr("Available formats") : m.title).font(.headline).lineLimit(1).textSelection(.enabled)
                 HStack(spacing:16) {
                     Summary(label:"1080p Premium",value:m.premium,symbol:"sparkles",highlight:true)
                     Divider()
-                    Summary(label:"通常の 1080p",value:m.standard,symbol:"rectangle")
+                    Summary(label:tr("Standard 1080p"),value:m.standard,symbol:"rectangle")
                     Divider()
-                    Summary(label:"音声",value:m.sound,symbol:"waveform")
+                    Summary(label:tr("Audio"),value:m.sound,symbol:"waveform")
                 }.frame(height:44)
-                if !m.variants.isEmpty {Text("ほかの Premium 形式   "+m.variants).font(.caption).foregroundStyle(.secondary).lineLimit(2)}
+                if !m.variants.isEmpty {Text(tr("Other Premium formats    ")+m.variants).font(.caption).foregroundStyle(.secondary).lineLimit(2)}
                 Divider()
                 HStack(spacing:9) {
                     if m.busy {ProgressView().controlSize(.small)}
@@ -231,22 +236,22 @@ struct Main: View {
                     Text(m.message).font(.callout).lineLimit(2).fixedSize(horizontal:false,vertical:true)
                     Spacer()
                     if m.total>1 {Text("\(m.index) / \(m.total)").monospacedDigit()}
-                    if !m.rows.isEmpty {Button("結果 \(m.rows.count) 件"){history=true}.buttonStyle(.link)}
+                    if !m.rows.isEmpty {Button(String(format: tr("Results (%d)"), m.rows.count)){history=true}.buttonStyle(.link)}
                 }
                 if m.busy {ProgressView(value:m.progress).tint(accent)}
             }.padding(18).background(.background.opacity(0.75),in:RoundedRectangle(cornerRadius:16))
                 .overlay(RoundedRectangle(cornerRadius:16).stroke(muted.opacity(0.15)))
             HStack {
                 VStack(alignment:.leading,spacing:4) {
-                    Text("Premium 版のみ保存").font(.callout.bold())
-                    Text("通常版への切り替えなし・SHA-256 照合付き").foregroundStyle(.secondary).font(.caption)
+                    Text(tr("1080p Premium only")).font(.callout.bold())
+                    Text(tr("No standard fallback. SHA-256 checks run on save.")).foregroundStyle(.secondary).font(.caption)
                 }
                 Spacer()
-                if m.busy {Button("中止"){m.cancel()}.disabled(m.cancelled).controlSize(.large)}
+                if m.busy {Button(tr("Stop")){m.cancel()}.disabled(m.cancelled).controlSize(.large)}
                 else {
                     Group {
-                        Button("形式を確認"){m.run(false)}
-                        Button {m.run(true)} label:{Label(m.playlist ? "一括保存" : "保存",systemImage:"arrow.down.to.line").frame(minWidth:84)}
+                        Button(tr("Check formats")){m.run(false)}
+                        Button {m.run(true)} label:{Label(m.playlist ? tr("Save playlist") : tr("Save"),systemImage:"arrow.down.to.line").frame(minWidth:84)}
                             .buttonStyle(.borderedProminent).tint(accent)
                     }.controlSize(.large).disabled(m.url.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                 }
@@ -260,16 +265,16 @@ struct Main: View {
     }
     var settings:some View {
         VStack(alignment:.leading,spacing:12) {
-            Text("アカウントと保存条件").font(.headline)
-            Text("Premium 会員でも拡張版を取得できない場合があります。既存の yt-dlp のログイン設定を使う場合は、自分の設定ファイルを選択してください。")
-            Text(m.settings.isEmpty ? "未設定（ログインなしで確認）" : (m.settings as NSString).lastPathComponent).foregroundStyle(.secondary)
+            Text(tr("Account and downloads")).font(.headline)
+            Text(tr("Some videos offer no enhanced stream, even with Premium. To use your existing yt-dlp sign-in settings, select your own configuration file."))
+            Text(m.settings.isEmpty ? tr("No config selected (signed out)") : (m.settings as NSString).lastPathComponent).foregroundStyle(.secondary)
             HStack {
-                Button("yt-dlp 設定を選択…"){m.choose(false)}
-                if !m.settings.isEmpty {Button("解除"){m.settings="";m.reset()}}
+                Button(tr("Choose yt-dlp config…")){m.choose(false)}
+                if !m.settings.isEmpty {Button(tr("Clear")){m.settings="";m.reset()}}
             }.disabled(m.busy)
             Divider()
-            Text("設定ファイルの指定は今回の起動中のみ有効です。動画ごとに形式を確認し、拡張版を取得できない動画をスキップします。表示ビットレートは推定値です。")
-            Text("保存が許可されている動画にのみご利用ください。").font(.caption).foregroundStyle(.secondary)
+            Text(tr("The selection lasts until you quit. The app checks each video and skips those without an available Premium stream. Bitrates are estimates."))
+            Text(tr("Only save videos you have permission to download.")).font(.caption).foregroundStyle(.secondary)
         }.fixedSize(horizontal:false,vertical:true).padding(20).frame(width:350)
     }
 }
