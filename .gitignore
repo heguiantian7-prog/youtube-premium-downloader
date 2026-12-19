@@ -12,3 +12,7 @@ Downloader.iconset/
 *.part
 .ypd-*/
 .env*
+
+.ruff_cache/
+*.zip
+dist/

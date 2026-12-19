@@ -1,5 +1,4 @@
 {
-  "Verifying the {track} SHA-256 hash…": "{track}の SHA-256 を照合中",
   "Verification failed for the {track} track. No file was saved.": "{track}の照合に失敗したため保存を中止しました。",
   "Processing failed ({error}).": "処理に失敗しました（{error}）。",
   "Could not find {tool}.": "{tool} が見つかりません。",
@@ -36,6 +35,10 @@
   "Checking playlist…": "再生リストを確認中",
   "No available videos in this playlist.": "再生リストに利用できる動画がありません。",
   "Checking formats…": "配信形式を確認中",
-  "Verified and saved": "照合・保存完了",
-  "1080p Premium found": "Premium 版を検出"
+  "1080p Premium found": "Premium 版を検出",
+  "Checking downloaded tracks…": "取得した映像と音声を検査中…",
+  "Comparing {track} before and after MKV muxing…": "MKV 結合前後の{track}を照合中…",
+  "Saved. Both tracks match after MKV muxing.": "保存完了。MKV 結合前後の映像と音声が一致しました。",
+  "Some media fragments are missing.": "一部の分割データが不足しています。",
+  "The selected sign-in file is unavailable.": "選択したログイン用ファイルを使用できません。"
 }
